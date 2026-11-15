@@ -1694,3 +1694,73 @@ list node and a hash entry for every resting order, plus the
 frees. Going after that means changing how OrderBook stores
 orders, a bigger and riskier step than this one. Left for
 another day, on purpose.
+
+## 30. The allocator experiment: a pool for order nodes, tried and reverted
+
+Section 29 left per-order allocation as the obvious next
+target: one list node and one hash entry for every resting
+order. This section records a profiling pass over the current
+code and an attempt at exactly that target. The attempt was
+reverted. Production code is unchanged; what follows is why.
+
+Profiling (Callgrind, RelWithDebInfo build, size 100000, seed
+1901, one pass, AMD EPYC 9D25, GNU 13.3.0) put the allocator
+family on top of add-heavy again: _int_malloc 20.5%,
+_int_free 11.3%, malloc 6.8%, malloc_consolidate 6.0%, with
+the hash table's emplace at 4.5% on top of that. Mixed showed
+the same shape at lower intensity. One caveat: the bench
+times only the event loop, and in add-heavy every free
+happens later, when the book is destroyed. The profile counts
+the whole process, so the free side overstates what the
+benchmark can feel. The allocation side is real either way.
+
+The experiment gave OrderBook its own
+std::pmr::unsynchronized_pool_resource, held by shared_ptr so
+it outlives the containers even when a book is moved, and
+switched the level queues to std::pmr::list and the lookup to
+std::pmr::unordered_map. An ASan probe written for the change
+caught a real hazard before the benchmarks did: member-wise
+move assignment would have released the pool before the old
+contents were torn down, so assignment was deleted in the
+experiment. Construction and whole-book moves were verified
+clean under ASan and UBSan.
+
+The measurement itself taught something. Wall-clock medians
+on this shared VM are a weak signal at this scale:
+parse-only, which never touches the book, moved +60%
+between two binaries built with identical flags, while its
+instruction count stayed put (615.22M executed instructions
+in both). Shifting one source file moves code around in the
+binary, and layout luck swamps small effects. The verdict
+below therefore rests on Callgrind instruction counts, with
+wall times (interleaved A/B runs, medians of medians) as
+support. Executed instructions, before -> after:
+
+- add-heavy: 251.9M -> 241.6M (-4.1%), wall -0.7%
+- cancel-heavy: 316.8M -> 294.8M (-7.0%), wall +10.7%
+- modify-heavy: 371.9M -> 479.8M (+29.0%), wall +59.0%
+- match-heavy: 319.6M -> 289.6M (-9.4%), wall -20.5%
+- mixed: 247.9M -> 277.5M (+11.9%), wall +3.8%
+- parse-only: unchanged instructions, wall +60.6% (layout, see above)
+- parse-replay and latency-overhead wall: +35.2% and +3.3%
+
+Modify-heavy is the story. In its after-profile, the pool
+resource's own internals took about 59% of all instructions,
+with do_deallocate alone at 15%: libstdc++'s pool resource
+gets expensive returning blocks when the live set is large
+and churning, and modify-heavy is exactly that, half its
+events a cancel/replace over 100k resting orders. Mixed,
+with a quarter modifies, went the same way. The steady
+insert and remove paths did get cheaper (cancel, match), but
+not by enough to pay for a 29% instruction regression on the
+churn path, and add-heavy, the workload the change was aimed
+at, barely moved on the clock.
+
+So the pool is reverted and the standard containers stay.
+glibc's allocator looks big in the profile partly because
+the profile counts teardown frees the benchmark never times;
+per call, it is harder to beat than it looks. If this target
+is revisited, the honest options are a small hand-rolled
+free list for the two node sizes, which is its own project
+with its own risks, or leaving the allocator alone and
+spending the effort elsewhere.
