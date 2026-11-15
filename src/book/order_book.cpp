@@ -139,7 +139,8 @@ bool OrderBook::reduceQuantity(OrderId id, Quantity lots) {
 
 template <typename LevelMap>
 void OrderBook::insertIntoLevel(LevelMap& levels, Entry& entry) {
-  Queue& queue = levels[entry.order.price].queue;
+  const auto levelIt = levels.try_emplace(entry.order.price, pool_.get()).first;
+  Queue& queue = levelIt->second.queue;
   queue.push_back(entry.order.id);
   entry.queueIt = std::prev(queue.end());
 }

@@ -12,6 +12,9 @@
 //     bestAsk() are O(1).
 //   * Within a price level, queue order is arrivalSeq order (FIFO). Order
 //     ids never determine priority: ids identify, sequences order.
+//   * Queue and lookup nodes come from pool_, a memory pool the book
+//     owns, so adding or removing an order does not call the global
+//     allocator once per order.
 //
 // Scope notes:
 //   * The book performs no matching itself. Matching is the
@@ -37,6 +40,8 @@
 #include <functional>
 #include <list>
 #include <map>
+#include <memory>
+#include <memory_resource>
 #include <optional>
 #include <unordered_map>
 #include <vector>
@@ -55,6 +60,15 @@ struct RestingOrder {
 class OrderBook : public EventProcessor {
 public:
   OrderBook() = default;
+
+  // Assignment is deleted: the containers hold nodes from the book's own
+  // pool, and member-wise assignment would release that pool before the
+  // old contents are torn down. Construction is unaffected: the pool is
+  // shared, so a moved-to book keeps using the same pool as the source.
+  OrderBook(const OrderBook&) = default;
+  OrderBook(OrderBook&&) = default;
+  OrderBook& operator=(const OrderBook&) = delete;
+  OrderBook& operator=(OrderBook&&) = delete;
 
   // Applies one validated event to the book. Returns false when the event
   // is rejected: cancel/modify of a non-resting order, or a new order
@@ -89,8 +103,9 @@ public:
   bool reduceQuantity(OrderId id, Quantity lots);
 
 private:
-  using Queue = std::list<OrderId>;
+  using Queue = std::pmr::list<OrderId>;
   struct Level {
+    explicit Level(std::pmr::memory_resource* resource) : queue(resource) {}
     Queue queue;
   };
   struct Entry {
@@ -98,10 +113,16 @@ private:
     Queue::iterator queueIt; // position within its price-level queue
   };
 
+  // The pool lives behind a shared pointer so it has a stable address
+  // and outlives every container that allocates from it, even when the
+  // book itself is moved: the containers keep pointing at the pool, not
+  // at this member.
+  std::shared_ptr<std::pmr::unsynchronized_pool_resource> pool_ =
+      std::make_shared<std::pmr::unsynchronized_pool_resource>();
   // Price levels, ordered so the best price is always *begin().
   std::map<Price, Level, std::greater<>> bids_;
   std::map<Price, Level, std::less<>> asks_;
-  std::unordered_map<OrderId, Entry> orders_;
+  std::pmr::unordered_map<OrderId, Entry> orders_{pool_.get()};
 
   bool applyNew(const Event& event);
   bool applyCancel(const Event& event);
