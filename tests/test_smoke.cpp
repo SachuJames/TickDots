@@ -19,12 +19,12 @@ TEST(SmokeTest, EngineInitializes) {
 TEST(VersionTest, VersionStringIsWellFormed) {
   const std::string version{tickdots::kVersion};
   EXPECT_FALSE(version.empty());
-  EXPECT_EQ(version, "0.2.0");
+  EXPECT_EQ(version, "1.0.0");
 }
 
 TEST(VersionTest, VersionComponentsMatchString) {
-  EXPECT_EQ(tickdots::kVersionMajor, 0);
-  EXPECT_EQ(tickdots::kVersionMinor, 2);
+  EXPECT_EQ(tickdots::kVersionMajor, 1);
+  EXPECT_EQ(tickdots::kVersionMinor, 0);
   EXPECT_EQ(tickdots::kVersionPatch, 0);
 }
 

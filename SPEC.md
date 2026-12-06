@@ -1,7 +1,7 @@
 # TickDots Technical Specification
 
 **Status:** Day 01 draft, normative for all future implementation.
-**Version:** 0.2.0
+**Version:** 1.0.0
 **Language:** C++20 is the canonical implementation language.
 
 This document defines the domain concepts that TickDots must implement.

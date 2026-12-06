@@ -1,6 +1,6 @@
 # TickDots System Architecture
 
-**Status:** Current as of v0.2.0, including the per-fill latency model covered in sections 26 and 27.
+**Status:** Current as of v1.0.0, including the per-fill latency model covered in sections 26 and 27.
 **Companion document:** `SPEC.md` (domain semantics). This document covers
 system structure: layers, data flow, performance boundaries, and extension
 points.

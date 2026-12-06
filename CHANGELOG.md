@@ -1,7 +1,23 @@
 # Changelog
 
-## Unreleased
+## 1.0.0
 
+Released 2026-12-06. First stable release.
+
+- The project was renamed from TickForge to TickDots (repository,
+  namespace, binaries, and the configuration token
+  `tickdots-config/1`). Configuration semantics are unchanged;
+  hashes are computed under the new token.
+- License changed from MIT to Apache 2.0.
+- Benchmark infrastructure: a deterministic harness with eight
+  workloads (add, cancel, modify, match, mixed, parse-only,
+  parse-replay, latency-overhead), warm-ups and repetitions, and
+  per-repetition outcome checks. See BENCHMARKING.md.
+- Matching walks the opposite book level by level from the best
+  price instead of materializing the full level list first. On
+  the profiled workloads this removed roughly 40 percent of
+  add-heavy time and 37 percent of its instructions; outcomes are
+  unchanged.
 - CSV parsing now splits and trims each record in a single pass
   over the line instead of a dozen separate searches. Accepted
   and rejected records are unchanged; the parse step costs about
@@ -9,12 +25,13 @@
 - Fixed the install tree picking up the fetched GoogleTest
   (headers, libraries, package files). Installing now ships the
   `tickdots` executable only, as the README describes.
-- Verification: the one-pass CSV splitter is now covered by
-  targeted regression tests and a 120,000-case differential run
-  against the previous implementation, and the parser has a
-  libFuzzer target (fuzz/csv_parser_fuzz.cpp). Large-session tests
-  check 100,000-event sessions against an independent shadow
-  ledger, with a gated 25,000-event differential profile.
+- Verification: the one-pass CSV splitter is covered by targeted
+  regression tests and a 120,000-case differential run against
+  the previous implementation with no observable discrepancies,
+  and the parser has a libFuzzer target (fuzz/csv_parser_fuzz.cpp).
+  Large-session tests check 100,000-event sessions against an
+  independent shadow ledger, with a gated 25,000-event
+  differential profile against the reference model.
 - Fixed the Clang warnings in the benchmark workloads and the
   benchmark tests (explicit conversions, explicit discards). The
   CI clang-tidy job now fails on clang-analyzer and performance

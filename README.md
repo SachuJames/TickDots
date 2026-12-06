@@ -108,7 +108,7 @@ bid is cancelled.
 Output:
 
 ```text
-TickDots v0.2.0
+TickDots v1.0.0
 Input: examples/sample_session.csv
 Instrument: AAPL
 Replay mode: strict
@@ -291,7 +291,7 @@ BENCHMARKING.md      benchmarking policy: what a performance claim
 
 ## Version
 
-Current version: 0.2.0 (see the `project()` declaration in
+Current version: 1.0.0 (see the `project()` declaration in
 `CMakeLists.txt`; `tickdots --version` prints the same value). Changes
 are recorded in [CHANGELOG.md](CHANGELOG.md).
 
