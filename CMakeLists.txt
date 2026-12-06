@@ -193,6 +193,9 @@ if(TICKDOTS_BUILD_TESTS)
   )
   # Avoid overriding the parent project's compiler/linker settings on Windows.
   set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+  # GoogleTest is a test-only dependency: keep its headers and libraries
+  # out of the install tree, which ships the tickdots executable only.
+  set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
   FetchContent_MakeAvailable(googletest)
 
   enable_testing()
