@@ -75,7 +75,7 @@ and the CLI have no third-party dependencies.
 
 ```bash
 git clone https://github.com/SachuJames/TickDots.git
-cd tickdots
+cd TickDots
 cmake --preset default
 cmake --build --preset default -j4
 ```

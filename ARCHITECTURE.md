@@ -1764,3 +1764,82 @@ is revisited, the honest options are a small hand-rolled
 free list for the two node sizes, which is its own project
 with its own risks, or leaving the allocator alone and
 spending the effort elsewhere.
+
+## 31. Release audit: one-pass CSV field splitting, an install fix, and scaling notes
+
+The last audit before calling this done profiled the one path
+section 30 left open: CSV parsing. Parse-only at size 100000
+costs about as much as the whole mixed workload, so the parser
+is a real share of end-to-end replay, not a rounding error.
+
+Callgrind on the RelWithDebInfo benchmark build put
+CsvParser::parseStream at 334.0M instructions for 100k records.
+The surprise was where they went. Numeric conversion was not
+the problem: the parser already uses std::from_chars, and all
+four numeric fields together cost about 63M. The waste was
+scanning. Each line was searched again and again by separate
+library calls: a trim of the whole line, six comma searches,
+a quote search per field, and two trim searches per field,
+roughly nineteen passes over the same bytes, each with its own
+setup cost. The trim helper alone accounted for about 39M
+instructions, and the memchr underneath the searches for 46M.
+
+The fix is a single pass. splitFields now walks the line once,
+splitting on commas as it goes, remembering the first and last
+non-space index of each field so trimming falls out of the
+same scan, and rejecting a quote the moment one appears. The
+observable contract is unchanged: the same records parse, the
+same malformed lines fail with the same error kinds, a line of
+only whitespace is still an empty record, and a line holding
+nothing but commas still reports its field count. parseRecord
+no longer trims the whole line first, because the per-field
+bounds already cover the ends.
+
+Measured on the same profile build, parseStream drops to
+301.0M instructions (-9.9%) and parseRecord to 231.5M
+(-12.5%). Interleaved wall-clock runs of the Release
+benchmark (size 100000, seed 1901, warm-ups 2, repetitions 7,
+three rounds each way) agreed in five of six comparisons:
+parse-only medians moved from about 28.5-29.4 ms to about
+25.5-25.8 ms in the clean rounds, and parse-replay from about
+46.6-47.4 ms to about 43.7-44.5 ms. One parse-only round for
+the new binary landed in a noisy patch of this shared VM and
+read high; the instruction counts are the steadier evidence,
+as section 30 already learned. No other workload touches the
+parser, and their outcomes are unchanged.
+
+The audit also caught an install defect. cmake --install was
+copying the fetched GoogleTest into the prefix: headers,
+static libraries, and CMake package files next to the
+executable, even though the README promises an executable-only
+install. GoogleTest is now fetched with INSTALL_GTEST off, and
+a full build followed by an install into a fresh prefix
+produces exactly bin/tickdots.
+
+Scaling, measured with the Release benchmark at seed 1901:
+add-heavy grows faster than its event count (1.51 ms at 10k
+events, 17.1 ms at 100k, 267 ms at 1M) because its resting
+population grows with the input, and a million live orders
+spread across the hash table and the level maps cost more per
+operation than a hundred thousand do. Mixed and parse-replay
+stay close to linear (171 ms and 427 ms at 1M) because their
+books stay small. Peak resident memory at 1M events, read from
+the child process rusage after each run, was about 213 MiB for
+add-heavy and about 312 MiB for parse-replay, which holds the
+generated events, their CSV text, and the parsed events at the
+same time.
+
+The rest of the audit changed nothing: the CLI matrix in
+SPEC.md section 13 checks out case by case (including the
+latency section and its first sample of 1413 at seed 42), a
+malformed-input pass against the sanitizer build (empty files,
+embedded NUL bytes, a ten-million-digit number, a
+million-character line, CRLF input, a directory as input)
+produced the documented exit codes and no findings, and a
+Clang 18 build passes the same 525 tests and prints the same
+configuration hash as GCC for the sample session. Two blemishes
+are recorded rather than fixed: Clang warns about sign
+conversions in bench/workloads.cpp and ignored nodiscard
+results in tests/test_benchmark.cpp, both pre-existing, neither
+in library code; and the CI clang-tidy job is advisory, since
+the workflow does not turn its warnings into errors.

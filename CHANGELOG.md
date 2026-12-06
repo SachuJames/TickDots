@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- CSV parsing now splits and trims each record in a single pass
+  over the line instead of a dozen separate searches. Accepted
+  and rejected records are unchanged; the parse step costs about
+  a tenth fewer instructions on a 100,000-record session.
+- Fixed the install tree picking up the fetched GoogleTest
+  (headers, libraries, package files). Installing now ships the
+  `tickdots` executable only, as the README describes.
+
 ## 0.2.0
 
 - Per-fill simulated latency model (SPEC.md section 15). A seeded
