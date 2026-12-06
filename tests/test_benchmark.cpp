@@ -97,14 +97,16 @@ TEST(BenchRunner, OutcomeMismatchThrows) {
     outcome.fills = static_cast<std::uint64_t>(calls); // differs per repetition
     return std::make_unique<FixedRun>(outcome);
   };
-  EXPECT_THROW(runBenchmark("fake", "fake(size=1)", 10, BenchConfig{0, 3}, prepare),
+  EXPECT_THROW((void)runBenchmark("fake", "fake(size=1)", 10, BenchConfig{0, 3}, prepare),
                std::runtime_error);
 }
 
 TEST(BenchRunner, InvalidConfigThrows) {
   const PrepareFn prepare = [] { return std::make_unique<FixedRun>(sampleOutcome()); };
-  EXPECT_THROW(runBenchmark("fake", "id", 10, BenchConfig{0, 0}, prepare), std::invalid_argument);
-  EXPECT_THROW(runBenchmark("fake", "id", 10, BenchConfig{-1, 1}, prepare), std::invalid_argument);
+  EXPECT_THROW((void)runBenchmark("fake", "id", 10, BenchConfig{0, 0}, prepare),
+               std::invalid_argument);
+  EXPECT_THROW((void)runBenchmark("fake", "id", 10, BenchConfig{-1, 1}, prepare),
+               std::invalid_argument);
 }
 
 // ---------------------------------------------------------------------
@@ -252,8 +254,8 @@ TEST(BenchWorkloads, MixedIsDeterministicAndIdentified) {
 }
 
 TEST(BenchWorkloads, UnknownAndEmptyRejected) {
-  EXPECT_THROW(makeWorkload("nope", 10, 1), std::invalid_argument);
-  EXPECT_THROW(makeWorkload("mixed", 0, 1), std::invalid_argument);
+  EXPECT_THROW((void)makeWorkload("nope", 10, 1), std::invalid_argument);
+  EXPECT_THROW((void)makeWorkload("mixed", 0, 1), std::invalid_argument);
 }
 
 TEST(BenchWorkloads, LatencyObserverSamplesEveryFill) {

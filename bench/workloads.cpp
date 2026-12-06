@@ -48,6 +48,12 @@ struct EventStamp {
   }
 };
 
+// Draws in the ranges the workloads use: small literals, so the
+// unsigned draw always fits in an int64_t.
+std::int64_t drawRange(SplitMix64& rng, std::uint64_t lo, std::uint64_t hi) {
+  return static_cast<std::int64_t>(rng.nextRange(lo, hi));
+}
+
 Event newOrder(
     EventStamp& stamp, std::uint64_t id, Side side, std::int64_t price, std::int64_t quantity) {
   Event event;
@@ -68,9 +74,9 @@ restingOrders(EventStamp& stamp, SplitMix64& rng, std::size_t count, std::uint64
   orders.reserve(count);
   for (std::size_t i = 0; i < count; ++i) {
     const bool bid = rng.nextBool();
-    const std::int64_t price = bid ? rng.nextRange(80, 99) : rng.nextRange(101, 120);
+    const std::int64_t price = bid ? drawRange(rng, 80, 99) : drawRange(rng, 101, 120);
     orders.push_back(
-        newOrder(stamp, firstId + i, bid ? Side::Bid : Side::Ask, price, rng.nextRange(1, 50)));
+        newOrder(stamp, firstId + i, bid ? Side::Bid : Side::Ask, price, drawRange(rng, 1, 50)));
   }
   return orders;
 }
@@ -184,7 +190,7 @@ Workload matchHeavy(std::size_t size, std::uint64_t seed) {
   SplitMix64 rng(seed);
   std::int64_t totalQuantity = 0;
   for (std::size_t i = 0; i < size; ++i) {
-    const std::int64_t quantity = rng.nextRange(5, 15);
+    const std::int64_t quantity = drawRange(rng, 5, 15);
     totalQuantity += quantity;
     workload.setup.push_back(
         newOrder(stamp, i + 1, Side::Ask, 100 + static_cast<std::int64_t>(i % 5), quantity));
