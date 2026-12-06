@@ -238,6 +238,7 @@ if(TICKDOTS_BUILD_TESTS)
     tests/test_benchmark.cpp
     tests/test_price_boundaries.cpp
     tests/test_property_matching.cpp
+    tests/test_large_sessions.cpp
     tests/test_property_analytics.cpp
     tests/test_property_replay.cpp
     tests/support/reference_model.cpp
