@@ -7,6 +7,7 @@
 
 #include <array>
 #include <charconv>
+#include <cstdint>
 #include <string_view>
 
 namespace tickdots {
@@ -34,31 +35,54 @@ constexpr std::size_t kQuantityField = 5;
   return text.substr(first, last - first + 1);
 }
 
-// Split a line on commas. Returns false if a quoted field appears
-// (quoting is not supported by this format).
-[[nodiscard]] bool splitFields(std::string_view line,
-                               std::string_view* fields,
-                               std::size_t maxFields,
-                               std::size_t& count) noexcept {
+// Outcome of splitting one input line into fields.
+enum class SplitOutcome : std::uint8_t { Ok, Empty, Bad };
+
+// Split a line on commas in a single pass, trimming each field as it
+// is scanned. A line holding nothing but whitespace is Empty. Returns
+// Bad if a quoted field appears (quoting is not supported by this
+// format) or the line holds more than maxFields fields.
+[[nodiscard]] SplitOutcome splitFields(std::string_view line,
+                                       std::string_view* fields,
+                                       std::size_t maxFields,
+                                       std::size_t& count) noexcept {
+  const auto isSpace = [](char c) noexcept { return c == ' ' || c == '\t' || c == '\r'; };
   count = 0;
-  std::size_t start = 0;
-  while (start <= line.size()) {
-    if (count >= maxFields) {
-      return false; // too many fields
+  std::size_t field_begin = 0; // first non-space index of the current field
+  std::size_t field_end = 0;   // one past the last non-space index
+  bool field_has_content = false;
+  bool saw_content = false; // any non-space character anywhere on the line
+  for (std::size_t i = 0; i <= line.size(); ++i) {
+    if (i == line.size() || line[i] == ',') {
+      if (i != line.size()) {
+        saw_content = true; // a comma survives trimming, so the line is not empty
+      }
+      if (i == line.size() && !saw_content) {
+        return SplitOutcome::Empty;
+      }
+      if (count >= maxFields) {
+        return SplitOutcome::Bad; // too many fields
+      }
+      fields[count++] = field_has_content ? line.substr(field_begin, field_end - field_begin)
+                                          : std::string_view{};
+      field_has_content = false;
+      continue;
     }
-    const std::size_t comma = line.find(',', start);
-    const std::string_view field =
-        (comma == std::string_view::npos) ? line.substr(start) : line.substr(start, comma - start);
-    if (field.find('"') != std::string_view::npos) {
-      return false; // quoting not supported
+    const char c = line[i];
+    if (c == '"') {
+      return SplitOutcome::Bad; // quoting not supported
     }
-    fields[count++] = trim(field);
-    if (comma == std::string_view::npos) {
-      break;
+    if (isSpace(c)) {
+      continue;
     }
-    start = comma + 1;
+    saw_content = true;
+    if (!field_has_content) {
+      field_begin = i;
+      field_has_content = true;
+    }
+    field_end = i + 1;
   }
-  return true;
+  return SplitOutcome::Ok;
 }
 
 // Result of integer parsing.
@@ -230,16 +254,15 @@ ParseResult CsvParser::parseRecord(std::string_view line, Sequence sequence) con
   result.event.sequence = sequence;
   result.event.instrument = instrument_;
 
-  const std::string_view text = trim(line);
-  if (text.empty()) {
+  std::array<std::string_view, kFieldCount> fields{};
+  std::size_t count = 0;
+  const SplitOutcome split = splitFields(line, fields.data(), kFieldCount, count);
+  if (split == SplitOutcome::Empty) {
     result.error = ParseError::EmptyRecord;
     result.diagnostic = "empty record";
     return result;
   }
-
-  std::array<std::string_view, kFieldCount> fields{};
-  std::size_t count = 0;
-  if (!splitFields(text, fields.data(), kFieldCount, count) || count != kFieldCount) {
+  if (split != SplitOutcome::Ok || count != kFieldCount) {
     result.error = ParseError::WrongFieldCount;
     result.diagnostic = "expected 6 comma-separated fields";
     return result;
