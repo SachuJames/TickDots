@@ -79,4 +79,6 @@ jobs:
         run: cmake --preset default -DCMAKE_CXX_COMPILER=g++
 
       - name: Run clang-tidy
-        run: clang-tidy $(git ls-files 'src/*.cpp' 'tests/*.cpp' 'tests/support/*.cpp') -p build
+        # Analyzer and performance findings fail the job; the rest of
+        # the check set stays advisory (see ARCHITECTURE.md).
+        run: clang-tidy $(git ls-files 'src/*.cpp' 'tests/*.cpp' 'tests/support/*.cpp') -p build --warnings-as-errors='clang-analyzer-*,performance-*'
