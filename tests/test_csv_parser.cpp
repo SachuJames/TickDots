@@ -284,6 +284,79 @@ TEST(CsvParserTest, ParseStreamEmptyInput) {
   EXPECT_EQ(result.error, ParseError::BadHeader);
 }
 
+TEST(CsvParserTest, QuotedFieldRejected) {
+  const CsvParser parser = makeParser();
+  // Quoting is not part of the format, wherever the quote appears.
+  EXPECT_EQ(parser.parseRecord("\"1000000\",N,101,B,10000,5", Sequence{0}).error,
+            ParseError::WrongFieldCount);
+  EXPECT_EQ(parser.parseRecord("1000000,\"N\",101,B,10000,5", Sequence{0}).error,
+            ParseError::WrongFieldCount);
+  EXPECT_EQ(parser.parseRecord(" \"1000000\" ,N,101,B,10000,5", Sequence{0}).error,
+            ParseError::WrongFieldCount);
+  EXPECT_EQ(parser.parseRecord("1000000,N,101,B,10000,5\"", Sequence{0}).error,
+            ParseError::WrongFieldCount);
+}
+
+TEST(CsvParserTest, TrailingDelimiterRejected) {
+  const CsvParser parser = makeParser();
+  // A trailing comma opens a seventh, empty field.
+  EXPECT_EQ(parser.parseRecord("1000000,N,101,B,10000,5,", Sequence{0}).error,
+            ParseError::WrongFieldCount);
+}
+
+TEST(CsvParserTest, LeadingDelimiterShiftsFields) {
+  const CsvParser parser = makeParser();
+  // A leading comma makes the timestamp the empty first field.
+  EXPECT_EQ(parser.parseRecord(",1000000,N,101,B,10000", Sequence{0}).error,
+            ParseError::InvalidTimestamp);
+}
+
+TEST(CsvParserTest, OnlyDelimitersLineParsesAsEmptyFields) {
+  const CsvParser parser = makeParser();
+  // Five commas are six empty fields: not an empty record, and the
+  // first field fails on its own.
+  EXPECT_EQ(parser.parseRecord(",,,,,", Sequence{0}).error, ParseError::InvalidTimestamp);
+  EXPECT_EQ(parser.parseRecord(",,,,", Sequence{0}).error, ParseError::WrongFieldCount);
+}
+
+TEST(CsvParserTest, WhitespaceOnlyVariantsAreEmptyRecords) {
+  const CsvParser parser = makeParser();
+  EXPECT_EQ(parser.parseRecord("\t \r", Sequence{0}).error, ParseError::EmptyRecord);
+  EXPECT_EQ(parser.parseRecord("\r", Sequence{0}).error, ParseError::EmptyRecord);
+}
+
+TEST(CsvParserTest, SplitErrorsPrecedeFieldErrors) {
+  const CsvParser parser = makeParser();
+  // The record is rejected for its shape before any field is read,
+  // even when the fields are also invalid.
+  EXPECT_EQ(parser.parseRecord("\"abc\",X,xyz,Z,abc,def", Sequence{0}).error,
+            ParseError::WrongFieldCount);
+  EXPECT_EQ(parser.parseRecord("abc,N,101,B,10000,5,extra", Sequence{0}).error,
+            ParseError::WrongFieldCount);
+}
+
+TEST(CsvParserTest, FieldErrorsFollowFieldOrder) {
+  const CsvParser parser = makeParser();
+  EXPECT_EQ(parser.parseRecord("abc,X,xyz,Z,abc,def", Sequence{0}).error,
+            ParseError::InvalidTimestamp);
+  EXPECT_EQ(parser.parseRecord("1000000,X,xyz,Z,abc,def", Sequence{0}).error,
+            ParseError::InvalidEventType);
+}
+
+TEST(CsvParserTest, SpaceInsideNumberRejected) {
+  const CsvParser parser = makeParser();
+  // Trimming only touches the ends of a field.
+  EXPECT_EQ(parser.parseRecord("1000 000,N,101,B,10000,5", Sequence{0}).error,
+            ParseError::InvalidTimestamp);
+}
+
+TEST(CsvParserTest, PaddedCancelWithEmptyFieldsAccepted) {
+  const CsvParser parser = makeParser();
+  const ParseResult result = parser.parseRecord(" 1000000 , C , 101 , B , , ", Sequence{0});
+  EXPECT_EQ(result.error, ParseError::Ok);
+  EXPECT_EQ(result.event.type, EventType::CancelOrder);
+}
+
 TEST(CsvParserTest, ErrorCarriesDiagnostic) {
   const CsvParser parser = makeParser();
   const ParseResult result = parser.parseRecord("1000000,X,101,B,10000,5", Sequence{0});
