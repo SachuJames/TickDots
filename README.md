@@ -7,11 +7,12 @@
 <img src="docs/images/hero.webp" alt="TickDots" width="100%"/>
 
 [![CI](https://github.com/SachuJames/TickDots/actions/workflows/ci.yml/badge.svg)](https://github.com/SachuJames/TickDots/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/SachuJames/TickDots)](https://github.com/SachuJames/TickDots/releases/latest)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 ![C++20](https://img.shields.io/badge/C++-20-blue.svg)
 ![CMake](https://img.shields.io/badge/CMake-3.22+-064F8C.svg)
 
-[SPEC.md](SPEC.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [BENCHMARKING.md](BENCHMARKING.md) · [CHANGELOG.md](CHANGELOG.md)
+[SPEC.md](SPEC.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [BENCHMARKING.md](BENCHMARKING.md) · [CHANGELOG.md](CHANGELOG.md) · [Releases](https://github.com/SachuJames/TickDots/releases)
 
 </div>
 
@@ -25,14 +26,25 @@ source.
 It is a research and verification tool, not a trading system. There is no
 exchange connectivity, no live feed, no networking, and no order routing.
 
+| | |
+|---|---|
+| **Language** | C++20, no third-party dependencies in the library or CLI |
+| **Inputs** | One documented CSV event format, one instrument per session |
+| **Matching** | Market-by-order, price-time priority, partial fills |
+| **Determinism** | Integer arithmetic end to end, canonical config, FNV-1a config hash |
+| **Verification** | 543 tests, reference-model differentials, libFuzzer target, ASan/UBSan |
+| **Current release** | [v1.0.0](https://github.com/SachuJames/TickDots/releases/tag/v1.0.0) |
+
 ## Contents
 
 - [What it does](#what-it-does)
+- [Architecture](#architecture)
 - [Build](#build)
 - [Quick start](#quick-start)
 - [CLI reference](#cli-reference)
 - [Input format](#input-format)
 - [Determinism](#determinism)
+- [Performance benchmarks](#performance-benchmarks)
 - [Tests](#tests)
 - [Layout](#layout)
 - [Limitations](#limitations)
@@ -65,6 +77,18 @@ fills are compared field by field after every event, along with the
 resting order count, best bid/ask, and the execution statistics. The
 suite also has deterministic property tests and boundary tests at the
 int64 limits.
+
+## Architecture
+
+<img src="docs/images/architecture.webp" alt="TickDots architecture" width="100%"/>
+
+Events flow in one direction: the CSV parser normalizes records into
+events, the replay driver validates and orders them, and the matching
+engine applies them to the book. Analytics read the book and the fill
+stream without feeding back into matching, and the optional latency
+model only observes fills. [ARCHITECTURE.md](ARCHITECTURE.md) records
+the design decisions, including the performance investigations and one
+allocator experiment that was measured, found to regress, and reverted.
 
 ## Build
 
@@ -184,30 +208,6 @@ Exit codes:
 | 5 | Invalid session configuration, or the replay itself failed (in strict mode the diagnostic names the error and the event position). |
 | 6 | An unexpected internal exception. |
 
-## Performance benchmarks
-
-The benchmark suite lives in `bench/` and builds as
-`tickdots_bench`. It measures deterministic workloads (insertion,
-cancellation, modification, matching, a mixed generated session,
-the parse and replay pipeline, and latency-observer overhead)
-with warm-ups and repeated measurements.
-
-```console
-$ cmake --preset release
-$ cmake --build --preset release
-$ ./build-release/tickdots_bench                 # full suite, text output
-$ ./build-release/tickdots_bench --format csv    # one CSV row per benchmark
-$ ./build-release/tickdots_bench --workload mixed --size 50000 --repetitions 5
-```
-
-Use a Release build for meaningful numbers; a Debug build measures
-a different program. Results depend on the machine and its load,
-so compare runs taken on the same machine in the same build
-configuration, and treat any single run as an observation, not a
-guarantee. The methodology is documented in ARCHITECTURE.md
-section 28. Benchmarks measure speed only; correctness is covered
-by the test suite.
-
 ## Input format
 
 The first line must be exactly this header. Whitespace at the ends of
@@ -253,6 +253,38 @@ domain, is in [SPEC.md](SPEC.md). Design notes are in
   ahead of an order) are exact while their sum fits in `int64`; see
   SPEC.md section 2.4 for the supported domain.
 
+## Performance benchmarks
+
+The benchmark suite lives in `bench/` and builds as
+`tickdots_bench`. It measures eight deterministic workloads (insertion,
+cancellation, modification, matching, a mixed generated session,
+the parse and replay pipeline, and latency-observer overhead)
+with warm-ups and repeated measurements, and it checks every
+repetition's outcome against the first, so a fast but wrong run
+cannot pass as a result.
+
+```console
+$ cmake --preset release
+$ cmake --build --preset release
+$ ./build-release/tickdots_bench                 # full suite, text output
+$ ./build-release/tickdots_bench --format csv    # one CSV row per benchmark
+$ ./build-release/tickdots_bench --workload mixed --size 50000 --repetitions 5
+```
+
+Use a Release build for meaningful numbers; a Debug build measures
+a different program. Results depend on the machine and its load,
+so compare runs taken on the same machine in the same build
+configuration, and treat any single run as an observation, not a
+guarantee. The methodology is documented in ARCHITECTURE.md
+section 28, and [BENCHMARKING.md](BENCHMARKING.md) sets the policy
+for what a performance claim has to include. Benchmarks measure
+speed only; correctness is covered by the test suite.
+
+Two profile-guided changes came out of this setup and are described
+in ARCHITECTURE.md: the matching sweep walks the book level by level
+from the best price instead of materializing the full level list,
+and CSV parsing splits and trims each record in a single pass.
+
 ## Tests
 
 ```bash
@@ -264,9 +296,13 @@ TICKDOTS_EXTENDED=1 ./build/tickdots_tests
 The suite covers the event model, book, matching, analytics, CSV parser,
 session configuration and hashing, replay, the CLI (run as a real
 subprocess), and the reference-model differentials described above.
-Formatting is checked with clang-format and static analysis with
-clang-tidy. CI runs both, plus GCC and Clang Debug and Release builds
-and the sanitizer build, on every push and pull request.
+Beyond the unit suite, the parser is checked against its previous
+implementation over 120,000 generated differential cases, large
+sessions are verified against an independent shadow ledger, and a
+libFuzzer target for the parser lives in `fuzz/`. Formatting is
+checked with clang-format and static analysis with clang-tidy. CI
+runs both, plus GCC and Clang Debug and Release builds and the
+sanitizer build, on every push and pull request.
 
 ## Layout
 
@@ -275,6 +311,8 @@ include/tickdots/   public headers (core, event, book, matching,
                      replay, analytics, market_data, model)
 src/                 implementation, plus main.cpp (the CLI)
 tests/               GoogleTest suites and the property-test support code
+bench/               deterministic benchmark harness and workloads
+fuzz/                libFuzzer target for the CSV parser
 examples/            sample_session.csv, the quick-start session
 SPEC.md              normative behavior contract
 ARCHITECTURE.md      design notes and decision records
