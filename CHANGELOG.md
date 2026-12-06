@@ -9,6 +9,16 @@
 - Fixed the install tree picking up the fetched GoogleTest
   (headers, libraries, package files). Installing now ships the
   `tickdots` executable only, as the README describes.
+- Verification: the one-pass CSV splitter is now covered by
+  targeted regression tests and a 120,000-case differential run
+  against the previous implementation, and the parser has a
+  libFuzzer target (fuzz/csv_parser_fuzz.cpp). Large-session tests
+  check 100,000-event sessions against an independent shadow
+  ledger, with a gated 25,000-event differential profile.
+- Fixed the Clang warnings in the benchmark workloads and the
+  benchmark tests (explicit conversions, explicit discards). The
+  CI clang-tidy job now fails on clang-analyzer and performance
+  findings; the remaining check groups stay advisory.
 
 ## 0.2.0
 

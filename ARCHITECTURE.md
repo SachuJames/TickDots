@@ -1843,3 +1843,77 @@ conversions in bench/workloads.cpp and ignored nodiscard
 results in tests/test_benchmark.cpp, both pre-existing, neither
 in library code; and the CI clang-tidy job is advisory, since
 the workflow does not turn its warnings into errors.
+
+## 32. Closure verification: parser equivalence, fuzzing, large sessions, static analysis
+
+The last audit left two blemishes recorded rather than fixed, and
+three verification gaps: the one-pass CSV splitter had no
+equivalence proof against the implementation it replaced, the
+parser had never had a dedicated fuzzing campaign, and correctness
+checking against the reference model topped out at a few thousand
+events per session. This section records how each was closed.
+
+Parser equivalence was checked differentially. A small driver
+links the parser from before the one-pass change and the current
+parser separately, and both read the same framed stream of
+generated inputs: valid documents, byte-level mutations of valid
+documents, numeric boundary records, and structural mutations
+(extra and missing fields, quotes, embedded NUL bytes, CRLF
+mixtures). Across 120,000 generated documents in four seeded
+batches (50,912 accepted, 69,088 rejected, spread over every
+documented error kind), the two implementations agreed on every
+observable: success or failure, the parsed events, the error
+kind, the line number, the validation error, and the diagnostic
+text. Nine targeted tests joined the parser suite for the shapes
+the change put at risk and the existing tests did not pin down:
+quote placement, trailing and leading delimiters, a line of only
+commas, whitespace-only records, and which error wins when a
+record has several defects at once.
+
+The parser also has a libFuzzer target now (fuzz/csv_parser_fuzz.cpp,
+built directly with Clang, not part of the normal build). Two
+campaigns ran against it with ASan and UBSan, a ten-entry
+dictionary, and a corpus seeded from the examples and hand-written
+edge cases: 19.0 million executions cut short by a machine
+restart, then a complete 20-minute run of 63.7 million
+executions at about 53,000 per second, growing the corpus from
+9 seeds to 1,267 units. No crashes, hangs, or sanitizer findings
+in either run. That is evidence about the inputs the fuzzer
+reached, not a proof about all inputs.
+
+Large sessions are verified two ways. A shadow ledger maintained
+from the event stream and the fills alone (independent of the
+book's internals) now checks a 100,000-event session in the normal
+test suite: order counts, per-level membership and quantities,
+lookup consistency, no crossed book, and a quantity-conservation
+identity (what entered, minus cancellations and twice the filled
+quantity, since each fill draws from both sides, equals what
+still rests). A gated differential test compares the engine
+against the reference book after every event of two 25,000-event
+sessions. Beyond the suite, five one-off million-event runs
+(mixed, tight-spread, and add-heavy shapes) passed the same ledger
+checks with periodic full-book comparisons; the mixed session at
+seed 1901 produced 350,189 fills and an identical result digest
+on a repeat run, and the add-heavy run ended with 119,291 resting
+orders. Peak memory for the million-event runs was about 114 MiB.
+
+The two recorded blemishes are fixed. The sign conversions in
+bench/workloads.cpp go through one small helper whose ranges are
+literals, and the ignored nodiscard results in
+tests/test_benchmark.cpp use the explicit (void) cast the suite
+already used elsewhere; benchmark outcomes are unchanged. A full
+clang-tidy run over the 55 translation units in the CI set
+reports 128 warnings, all pre-existing and all in six categories:
+unchecked optional access (59, mostly tests, where the analyzer
+cannot follow the assertion macros), identifier naming (35, the
+configuration asks for lower_case locals while the code writes
+camelCase), cognitive complexity (13), easily swappable
+parameters (8), nested conditional operators (3), and a tail of
+modernize and const-correctness suggestions. Making the whole set
+fatal would take a repository-wide cleanup out of proportion to
+the risk, so the CI job now fails only on the two groups that are
+clean today and catch real defects, clang-analyzer-* and
+performance-*; the rest stays advisory and listed here. The gate
+was demonstrated on a scratch file with a deliberate null
+dereference: a warning and exit 0 without the flag, an error and
+exit 1 with it.
